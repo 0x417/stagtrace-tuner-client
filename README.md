@@ -74,8 +74,7 @@ The file `examples/saturation_driver.py` is a complete driver. Its settings, quo
 NAME  = "example study"             # any name: shown in progress and in the server's record
 PRIOR = "lora-llm"                  # start from configurations that did well in LoRA fine-tuning (or None)
 
-# The hyperparameters to search and their ranges: (type, low, high, log scale). The trainer below must accept
-# every one of them. Rename, add or remove freely; ranges are the caller's choice.
+# The hyperparameters to search: (type, low, high, log scale). The training below must accept every one.
 SPACE = {
     "learning_rate":    ("float", 1e-5, 3e-3, True),
     "weight_decay":     ("float", 1e-4, 1e-1, True),
@@ -90,31 +89,39 @@ SPACE = {
     "use_rslora":       ("int",   0, 1, False),
 }
 
-# ---- the task, in its own numbers -----------------------------------------------------------
-# Sizes are in training tokens. A COMPLETE TRAINING is EPOCHS passes over the data; a STANDARD RUN
-# (TOKENS_PER_RUN) is the much shorter unit in which configurations are first compared (screened).
+# Sizes, in training tokens. A COMPLETE TRAINING is EPOCHS passes over the data. A STANDARD RUN is the much
+# shorter unit in which configurations are first compared: about 2 % of BUDGET, never above 1/34 of it.
 DATASET_TOKENS = 40_000_000         # one pass over the training data
-EPOCHS         = 3                  # passes of a complete training
-COMPLETE       = EPOCHS * DATASET_TOKENS        # a complete training: 120M tokens here
-TOKENS_PER_RUN = 5_000_000          # a standard run: about 2 % of BUDGET, never above 1/34 of it (README)
+EPOCHS         = 3                  # passes of a complete training (120M tokens here)
+TOKENS_PER_RUN = 5_000_000          # a standard run
 BUDGET         = 240_000_000        # training tokens for the whole search: two complete trainings
-EVAL_BUDGET    = 40                 # metric evaluations in total
-SECOND_LOOK    = None               # off. Set to 2 to keep two back for a second look (needs a second evaluation set)
+EVAL_BUDGET    = 40                 # how many times the metrics may be evaluated, in total
 
-TARGET      = {"accuracy": 0.6, "f1": 0.4}                               # the weighted mix to maximise
-# A threshold per metric: at or above "goal" nothing is deducted; between "goal" and "min" the checkpoint
-# is accepted with a deduction from the target; below "min" it is never delivered.
+# What "best" means: a weighted mix of metrics to maximise, and thresholds on other metrics. At or above
+# "goal" nothing is deducted; between "goal" and "min" a checkpoint is accepted with a deduction from the
+# target; below "min" it is never delivered.
+TARGET      = {"accuracy": 0.6, "f1": 0.4}
 CONSTRAINTS = {"valid_output": {"goal": 0.97, "min": 0.93},
                "consistency":  {"goal": 0.95, "min": 0.90}}
 
+if not SERVER:
+    raise SystemExit("Set STAGTRACE_SERVER to the server address (and STAGTRACE_API_KEY to the key).")
+COMPLETE = EPOCHS * DATASET_TOKENS
+RUNS = Path(os.environ.get("RUNS_DIR", "runs"))       # where training states and evaluated checkpoints go
+
+
+# =============================================================================================================
+# 2. OPEN THE STUDY
+# =============================================================================================================
+
 study = tuner.connect(
-    "quality",                          # the template: the best model within a budget, several metrics
+    "quality",                      # the template: the best model within a budget, several metrics
     server=SERVER, api_key=API_KEY,
     name=NAME, space=SPACE, prior=PRIOR,
-    seed=None if RESUME else SEED,      # a resumed study keeps the seed it was opened with
+    seed=None if RESUME else SEED,  # a resumed study keeps the seed it was opened with
     resume=RESUME,
     tokens_per_run=TOKENS_PER_RUN, budget=BUDGET, dataset_tokens=DATASET_TOKENS, epochs=EPOCHS,
-    eval_budget=EVAL_BUDGET, second_look=SECOND_LOOK,
+    eval_budget=EVAL_BUDGET,
     target_weights=TARGET, target_direction="maximize", constraints=CONSTRAINTS,
 )
 ```
@@ -142,7 +149,7 @@ The training function, quoted from `examples/saturation_driver.py`:
 
 ```python
 def objective(trial):
-    # One suggest_* call per hyperparameter the problem declares; `study.space` lists them with their ranges.
+    # The configuration to train: one value per hyperparameter of SPACE.
     cfg = {}
     for name, spec in study.space.items():
         if spec[0] == "float":
@@ -152,38 +159,20 @@ def objective(trial):
         else:
             cfg[name] = trial.suggest_categorical(name, list(spec[1]))
 
-    model = load_state(trial.number) or new_model(cfg)            # resume a prior session
+    model = load_state(trial.number) or new_model(cfg)            # continue where this configuration stopped
     cheap = None
-    for ckpt, tokens_target, kind in trial.plan():               # one work order at a time
-        if kind == "eval_at":
-            # A SECOND LOOK (an evaluate-only order): no training. Load the copy kept at that checkpoint and
-            # evaluate it on the second set of records.
-            kept = load_checkpoint(trial.number, ckpt)
-            again = evaluate_metrics(kept, other_records=True)
-            trial.report(evaluate_cheap(kept), step=ckpt, tokens=kept["tokens"],
-                         per_doc=per_document_scores(again), doc_set="validation_b", **again)
-            if not trial.instruct():
-                break
-            continue
-        tokens = train_to(model, tokens_target)                   # cumulative; constant learning rate
-        save_state(model, trial.number)       # before evaluating: an evaluation that raises costs no training
-        cheap = evaluate_cheap(model)                             # validation loss, at every checkpoint
+    for ckpt, tokens_target, kind in trial.plan():               # the work orders, one at a time
+        tokens = train_to(model, tokens_target)                   # tokens_target is cumulative
+        save_state(model, trial.number)                           # save BEFORE evaluating and reporting
+        cheap = evaluate_cheap(model)                             # the validation loss, at every checkpoint
 
-        metrics, documents = {}, {}
-        if study.needs_judged_metric(ckpt):
-            metrics = evaluate_metrics(model)                     # the target AND every constraint metric
-            # OPTIONAL (README, section 8): the score of every evaluated document, per metric, in a fixed
-            # document order, and a name for the set of documents. Recorded with the reading, used by nothing
-            # in the search. Leave both arguments out when the evaluation does not produce such scores.
-            documents = dict(per_doc=per_document_scores(metrics), doc_set="validation_a")
+        metrics = {}
+        if study.needs_judged_metric(ckpt):                       # only where the server asks for them
+            metrics = evaluate_metrics(model)                     # the target metrics AND the constrained ones
+            keep_checkpoint(trial.number, ckpt)                   # keep a copy: it may be the delivered model
 
-        # Persisted BEFORE reporting (above). The server may deliver any checkpoint it has a reading for; a
-        # crash between the report and the save would leave it without a model.
-        if metrics:
-            keep_checkpoint(trial.number, ckpt)                   # a copy of every EVALUATED checkpoint
-        trial.report(cheap, step=ckpt, tokens=tokens, **documents, **metrics)
-
-        if not trial.instruct():
+        trial.report(cheap, step=ckpt, tokens=tokens, **metrics)
+        if not trial.instruct():                                  # the server says whether to go on
             break
     return cheap
 ```
@@ -195,8 +184,8 @@ What each piece does:
 - **`trial.plan()`** yields the work orders of a session, one at a time: `(checkpoint, tokens_target,
   kind)`. `tokens_target` is **cumulative**: the total this configuration should have trained when it
   reports. A configuration is often paused and continued in a later session; load its saved state and
-  train only the difference. With `kind == "train"`: train, then report; `"eval_at"` appears only with the
-  optional second look (section 8).
+  train only the difference. `kind` is always `"train"` (train, then report) unless the
+  optional second look is switched on (section 8).
 - **Train at a constant learning rate.** A configuration may be continued further than first planned, so a
   schedule that decays towards a fixed end cannot be used. A short warm-up is fine.
 - **The cheap signal at every checkpoint**: report the validation loss each time (`trial.report(loss, ...)`).
