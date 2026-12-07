@@ -875,7 +875,7 @@ def connect(problem: str, *, seed: int | None = None, target: float | None = Non
             eval_budget: int | None = None, dataset_tokens: float | None = None, epochs: float | None = None,
             second_look: int | None = None,
             constraints: dict | None = None, target_weights: dict | None = None,
-            space: dict | None = None, name: str | None = None, prior: str | None = None,
+            space: dict | None = None, name: str | None = None,
             server: str | None = None, api_key: str | None = None, timeout: float = 900.0):
     """Open a study on the server (or resume one) and return it as a `RemoteStudy`.
 
@@ -913,8 +913,6 @@ def connect(problem: str, *, seed: int | None = None, target: float | None = Non
       log) | ("cat", [choices])}`, e.g. `{"learning_rate": ("float", 1e-5, 3e-3, True)}`.
     - `name`: any name for the study, shown in progress and in the record. The study is still addressed by
       its `study_id`.
-    - `prior`: a library of configurations that did well on related tasks to start from, e.g. "lora-llm"
-      (`--check` lists what a template offers). Omitted: the search starts without one.
 
     Other:
     - `seed`: makes a study reproducible. Without one the server picks a seed; `study.seed` has it.
@@ -1014,8 +1012,6 @@ def connect(problem: str, *, seed: int | None = None, target: float | None = Non
         extra["search_space"] = {str(k): (list(v) if isinstance(v, (list, tuple)) else v) for k, v in dict(space).items()}
     if name is not None:
         extra["name"] = str(name)
-    if prior is not None:
-        extra["prior"] = str(prior)
     if dataset_tokens is not None:
         # ONE PASS OVER THE TRAINING DATA, IN TOKENS (quality-mode problems that allow it). It places a
         # checkpoint at the end of every pass and bounds how many passes a configuration may train.

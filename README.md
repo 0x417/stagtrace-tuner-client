@@ -50,7 +50,7 @@ task, including its name and the hyperparameters to search. The template for the
 is `quality`:
 
 ```text
-  quality                  judged on 'target'   the caller may set ['space', 'name', 'prior', 'budget', 'constraints', 'dataset_tokens', ...]
+  quality                  judged on 'target'   the caller may set ['space', 'name', 'budget', 'constraints', 'dataset_tokens', ...]
                            quality mode with several metrics; no budget registered: pass budget and tokens_per_run
 ```
 
@@ -72,7 +72,6 @@ The file `examples/saturation_driver.py` is a complete driver. Its settings, quo
 
 ```python
 NAME  = "example study"             # any name: shown in progress and in the server's record
-PRIOR = "lora-llm"                  # start from configurations that did well in LoRA fine-tuning (or None)
 
 # The hyperparameters to search: (type, low, high, log scale). The training below must accept every one.
 SPACE = {
@@ -117,7 +116,7 @@ RUNS = Path(os.environ.get("RUNS_DIR", "runs"))       # where training states an
 study = tuner.connect(
     "quality",                      # the template: the best model within a budget, several metrics
     server=SERVER, api_key=API_KEY,
-    name=NAME, space=SPACE, prior=PRIOR,
+    name=NAME, space=SPACE,
     seed=None if RESUME else SEED,  # a resumed study keeps the seed it was opened with
     resume=RESUME,
     tokens_per_run=TOKENS_PER_RUN, budget=BUDGET, dataset_tokens=DATASET_TOKENS, epochs=EPOCHS,
@@ -131,7 +130,6 @@ study = tuner.connect(
 | `"quality"` | The template: the best model within a budget, judged by several metrics. |
 | `name` | Any name for the study. It appears in progress output and in the server's record; the study itself is addressed by its `study_id`. |
 | `space` | The hyperparameters to search, each `(type, low, high, log scale)`: `"float"` or `"int"`, or `("cat", [choices])` for a fixed set. Names are free; the trainer must accept every one. |
-| `prior` | Start from configurations that did well on related tasks: `"lora-llm"` for LoRA fine-tuning of LLMs (`--check` lists what is offered). Configurations outside the given ranges are left out; hyperparameters the library does not know are spread evenly. Leave it out to start without one. |
 | `dataset_tokens`, `epochs` | One pass over the training data, in tokens, and how many passes a **complete training** makes. A complete training (`epochs * dataset_tokens`) is the longest any configuration trains. |
 | `tokens_per_run` | A **standard run**: the short unit in which configurations are screened (they are compared after 1/8, 1/4, 1/2, 1 and 2 standard runs). Keep it at about **2 % of `budget`** (5M for a 240M budget). Anywhere from about 0.5 % to 2.5 % of the budget gives the same result; above 1/34 of the budget the screen shrinks to a few configurations and the search gets clearly worse. |
 | `budget` | Training tokens for the whole search. Two complete trainings is a good start; a finished study can be continued with more. |
@@ -347,7 +345,7 @@ registered with its own search space. The table covers both; the `quality` templ
 | argument | cost mode | quality mode, one metric | quality mode, several metrics (`quality`) |
 |---|---|---|---|
 | `space` | refused | refused | **required** (template) |
-| `name`, `prior` | refused | refused | optional (template) |
+| `name` | refused | refused | optional (template) |
 | `tokens_per_run`, `budget` | required, unless the problem registers a budget | same | **required** |
 | `dataset_tokens`, `epochs` | refused | refused (registered) | **required** |
 | `eval_budget` | refused | refused | **state it** |
@@ -449,11 +447,8 @@ An older server names settings by its internal names: `total_budget` = `budget`,
 Besides the fields of section 6: `reason` (`plan complete` or why the study stopped), `noise_sd` (the noise
 of one reading as the study estimates it), `trained_tokens`, `clears_target` (only with `target`),
 `second_look`, `metric2_<name>`, `judged_second`, `judged_mean` (only with a second look),
-`earlier_trial_number` / `earlier_ckpt` / `earlier_tokens` (single-metric problems only), `origin`,
-`finalists_prior`, `finalists_uniform` (whether configurations came from the server's library of earlier
-good configurations), and diagnostic fields that are safe to ignore (`utility`, `depth`, `width`, `rounds`,
-`stopped`, `feasible_checkpoints`, `missing_judged`, `slack`, `mode`, `objective`, `prior_mix`,
-`n_prior_points`, `placed_prior`, `placed_iid`). `final` beside `readout` is false while the study still
+`earlier_trial_number` / `earlier_ckpt` / `earlier_tokens` (single-metric problems only), and diagnostic fields that are safe to ignore (`utility`, `depth`, `width`, `rounds`,
+`stopped`, `feasible_checkpoints`, `missing_judged`, `slack`, `mode`, `objective`). `final` beside `readout` is false while the study still
 runs.
 
 ## 9. Cost mode: the cheapest configuration that reaches a threshold

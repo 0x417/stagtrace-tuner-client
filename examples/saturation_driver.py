@@ -41,7 +41,6 @@ RESUME  = os.environ.get("STAGTRACE_RESUME")    # the study_id of a study to con
 SEED    = 0
 
 NAME  = "example study"             # any name: shown in progress and in the server's record
-PRIOR = "lora-llm"                  # start from configurations that did well in LoRA fine-tuning (or None)
 
 # The hyperparameters to search: (type, low, high, log scale). The training below must accept every one.
 SPACE = {
@@ -86,7 +85,7 @@ RUNS = Path(os.environ.get("RUNS_DIR", "runs"))       # where training states an
 study = tuner.connect(
     "quality",                      # the template: the best model within a budget, several metrics
     server=SERVER, api_key=API_KEY,
-    name=NAME, space=SPACE, prior=PRIOR,
+    name=NAME, space=SPACE,
     seed=None if RESUME else SEED,  # a resumed study keeps the seed it was opened with
     resume=RESUME,
     tokens_per_run=TOKENS_PER_RUN, budget=BUDGET, dataset_tokens=DATASET_TOKENS, epochs=EPOCHS,
