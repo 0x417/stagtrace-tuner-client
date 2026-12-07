@@ -483,6 +483,7 @@ class RemoteStudy:
         self._session = r.get("session") or self.study_id
         self.problem = problem
         self.description = r.get("description")
+        self.name = r.get("name")                   # the caller's name for the study (templates), or None
         # THE SEED IN FORCE, always -- the server fixes one if the caller did not. Use it to namespace
         # anything stored on disk: `trial.number` alone collides across repetitions, so two seeds
         # would share a checkpoint directory and overwrite each other.
@@ -874,11 +875,13 @@ def connect(problem: str, *, seed: int | None = None, target: float | None = Non
             eval_budget: int | None = None, dataset_tokens: float | None = None, epochs: float | None = None,
             second_look: int | None = None,
             constraints: dict | None = None, target_weights: dict | None = None,
+            space: dict | None = None, name: str | None = None, prior: str | None = None,
             server: str | None = None, api_key: str | None = None, timeout: float = 900.0):
     """Open a study on the server (or resume one) and return it as a `RemoteStudy`.
 
-    `problem` is the id of a problem registered on the server; it holds the search space and every search
-    setting. The other arguments describe the caller's task. Each is checked on the server against what the problem
+    `problem` is a TEMPLATE such as "quality" (the server holds only the search policy; the caller states the
+    search space with `space=`) or the id of a problem registered with its own space. The other arguments
+    describe the caller's task. Each is checked on the server against what the problem
     allows, and anything not allowed is refused with its name (`python -m stagtrace.tuner.wire --check` lists
     what each problem allows).
 
@@ -904,6 +907,14 @@ def connect(problem: str, *, seed: int | None = None, target: float | None = Non
       deduction from the target; below min it is not delivered. For a metric that must stay low:
       `{"goal": 0.02, "max": 0.05}`. A single hard limit: `{"min": 0.93}`.
     - `target`: an optional threshold on the target metric.
+
+    The study (templates):
+    - `space`: the hyperparameters and their ranges, `{name: ("float", low, high, log) | ("int", low, high,
+      log) | ("cat", [choices])}`, e.g. `{"learning_rate": ("float", 1e-5, 3e-3, True)}`.
+    - `name`: any name for the study, shown in progress and in the record. The study is still addressed by
+      its `study_id`.
+    - `prior`: a library of configurations that did well on related tasks to start from, e.g. "lora-llm"
+      (`--check` lists what a template offers). Omitted: the search starts without one.
 
     Other:
     - `seed`: makes a study reproducible. Without one the server picks a seed; `study.seed` has it.
@@ -998,6 +1009,13 @@ def connect(problem: str, *, seed: int | None = None, target: float | None = Non
             print(f"tuner client: both target_key={str(target_key)!r} and target_weights were passed: the weights "
                   f"are the target, target_key is not judged by (study.objective says what is)",
                   file=sys.stderr, flush=True)
+    if space is not None:
+        # THE SEARCH SPACE, stated by the caller for a template problem; checked on the server.
+        extra["search_space"] = {str(k): (list(v) if isinstance(v, (list, tuple)) else v) for k, v in dict(space).items()}
+    if name is not None:
+        extra["name"] = str(name)
+    if prior is not None:
+        extra["prior"] = str(prior)
     if dataset_tokens is not None:
         # ONE PASS OVER THE TRAINING DATA, IN TOKENS (quality-mode problems that allow it). It places a
         # checkpoint at the end of every pass and bounds how many passes a configuration may train.
@@ -1068,7 +1086,8 @@ def format_progress(pr: dict, top: int = 6) -> str:
 
     st, lines = (pr.get("study") or {}), []
     ev = f"{st.get('evals', '?')}" + (f" of {st['max_evals']}" if st.get("max_evals") is not None else "")
-    lines.append(f"study {st.get('study_id', '?')}  {'running' if st.get('running') else 'ended'}  "
+    lines.append(f"study {st.get('study_id', '?')}" + (f" ({st['name']})" if st.get("name") else "")
+                 + f"  {'running' if st.get('running') else 'ended'}  "
                  f"phase {st.get('phase', '?')}  tokens {num(st.get('spent_tokens'), '.1f', 1e6)}M of "
                  f"{num(st.get('budget_tokens'), '.1f', 1e6)}M  "
                  f"evaluations {ev}  configurations {st.get('width', '?')}")

@@ -44,18 +44,17 @@ export STAGTRACE_API_KEY=<the api key>
 python -m stagtrace.tuner.wire --check
 ```
 
-`--check` confirms that the server answers and accepts the key, and lists the problems this key may run. A
-**problem** is registered on the server by the operator: it holds the search space (which hyperparameters,
-which ranges) and all search settings. A study names it by its id. For each problem `--check` prints its kind
-and the arguments a caller may set:
+`--check` confirms that the server answers and accepts the key, and lists what this key may run. A study is
+opened on a **template**: the server holds only the search method; the caller states everything about the
+task, including its name and the hyperparameters to search. The template for the best model within a budget
+is `quality`:
 
 ```text
-  <problem id>             judged on '<name>'   the caller may set ['budget', 'constraints', 'dataset_tokens', 'epochs', 'eval_at', 'eval_budget', 'second_look', ...]
+  quality                  judged on 'target'   the caller may set ['space', 'name', 'prior', 'budget', 'constraints', 'dataset_tokens', ...]
                            quality mode with several metrics; no budget registered: pass budget and tokens_per_run
 ```
 
-(`judged on '<name>'` is only the problem's default metric name; with several metrics the call states its own,
-see below.) If `--check` fails, see [section 7](#7-when-something-goes-wrong).
+If `--check` fails, see [section 7](#7-when-something-goes-wrong).
 
 ## 3. A first quality-mode study
 
@@ -72,6 +71,28 @@ delivered at the end is the best *evaluated* checkpoint that meets the threshold
 The file `examples/saturation_driver.py` is a complete driver. Its settings, quoted from the file:
 
 ```python
+NAME  = "example study"             # any name: shown in progress and in the server's record
+PRIOR = "lora-llm"                  # start from configurations that did well in LoRA fine-tuning (or None)
+
+# The hyperparameters to search and their ranges: (type, low, high, log scale). The trainer below must accept
+# every one of them. Rename, add or remove freely; ranges are the caller's choice.
+SPACE = {
+    "learning_rate":    ("float", 1e-5, 3e-3, True),
+    "weight_decay":     ("float", 1e-4, 1e-1, True),
+    "batch_size":       ("int",   4, 64, True),
+    "warmup_frac":      ("float", 0.0, 0.15, False),
+    "beta1":            ("float", 0.8, 0.98, False),
+    "beta2":            ("float", 0.95, 0.999, False),
+    "epsilon":          ("float", 1e-9, 1e-6, True),
+    "dropout":          ("float", 0.0, 0.15, False),
+    "lora_r":           ("int",   8, 128, True),
+    "lora_alpha_ratio": ("float", 0.5, 4.0, False),
+    "use_rslora":       ("int",   0, 1, False),
+}
+
+# ---- the task, in its own numbers -----------------------------------------------------------
+# Sizes are in training tokens. A COMPLETE TRAINING is EPOCHS passes over the data; a STANDARD RUN
+# (TOKENS_PER_RUN) is the much shorter unit in which configurations are first compared (screened).
 DATASET_TOKENS = 40_000_000         # one pass over the training data
 EPOCHS         = 3                  # passes of a complete training
 COMPLETE       = EPOCHS * DATASET_TOKENS        # a complete training: 120M tokens here
@@ -87,7 +108,9 @@ CONSTRAINTS = {"valid_output": {"goal": 0.97, "min": 0.93},
                "consistency":  {"goal": 0.95, "min": 0.90}}
 
 study = tuner.connect(
-    PROBLEM, server=SERVER, api_key=API_KEY,
+    "quality",                          # the template: the best model within a budget, several metrics
+    server=SERVER, api_key=API_KEY,
+    name=NAME, space=SPACE, prior=PRIOR,
     seed=None if RESUME else SEED,      # a resumed study keeps the seed it was opened with
     resume=RESUME,
     tokens_per_run=TOKENS_PER_RUN, budget=BUDGET, dataset_tokens=DATASET_TOKENS, epochs=EPOCHS,
@@ -98,6 +121,10 @@ study = tuner.connect(
 
 | setting | what it is |
 |---|---|
+| `"quality"` | The template: the best model within a budget, judged by several metrics. |
+| `name` | Any name for the study. It appears in progress output and in the server's record; the study itself is addressed by its `study_id`. |
+| `space` | The hyperparameters to search, each `(type, low, high, log scale)`: `"float"` or `"int"`, or `("cat", [choices])` for a fixed set. Names are free; the trainer must accept every one. |
+| `prior` | Start from configurations that did well on related tasks: `"lora-llm"` for LoRA fine-tuning of LLMs (`--check` lists what is offered). Configurations outside the given ranges are left out; hyperparameters the library does not know are spread evenly. Leave it out to start without one. |
 | `dataset_tokens`, `epochs` | One pass over the training data, in tokens, and how many passes a **complete training** makes. A complete training (`epochs * dataset_tokens`) is the longest any configuration trains. |
 | `tokens_per_run` | A **standard run**: the short unit in which configurations are screened (they are compared after 1/8, 1/4, 1/2, 1 and 2 standard runs). Keep it at about **2 % of `budget`** (5M for a 240M budget). Anywhere from about 0.5 % to 2.5 % of the budget gives the same result; above 1/34 of the budget the screen shrinks to a few configurations and the search gets clearly worse. |
 | `budget` | Training tokens for the whole search. Two complete trainings is a good start; a finished study can be continued with more. |
@@ -189,7 +216,6 @@ Replace the stubs at the bottom of the file (`train_to`, `evaluate_cheap`, `eval
 state helpers) with the real training and evaluation, then run it:
 
 ```bash
-export STAGTRACE_PROBLEM=<problem id>
 python examples/saturation_driver.py
 ```
 
@@ -326,8 +352,13 @@ retrace the choice.
 
 ### All `connect` arguments
 
-| argument | cost mode | quality mode, one metric | quality mode, several metrics |
+The first argument of `connect` is a template (`"quality"`) or the id of a problem the server's operator
+registered with its own search space. The table covers both; the `quality` template is the right-hand column.
+
+| argument | cost mode | quality mode, one metric | quality mode, several metrics (`quality`) |
 |---|---|---|---|
+| `space` | refused | refused | **required** (template) |
+| `name`, `prior` | refused | refused | optional (template) |
 | `tokens_per_run`, `budget` | required, unless the problem registers a budget | same | **required** |
 | `dataset_tokens`, `epochs` | refused | refused (registered) | **required** |
 | `eval_budget` | refused | refused | **state it** |
@@ -352,7 +383,8 @@ are not the caller's metrics. Always state these.
 
 | term | meaning |
 |---|---|
-| **problem** | Registered on the server by its operator: the search space and all search settings. Named by its id. |
+| **template** | The search method a study runs on, held by the server (`quality`). The caller supplies the rest. |
+| **problem** | A registered definition with its own search space (used for cost mode). |
 | **study** | One search, opened with `connect`. Identified by `study_id`. |
 | **standard run** | `tokens_per_run` tokens. In quality mode the screening unit; in cost mode one complete training. |
 | **complete training** | `epochs * dataset_tokens` tokens (quality mode): the longest one configuration trains. |

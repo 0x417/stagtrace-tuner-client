@@ -13,7 +13,6 @@ Run it as it is to see the whole flow in seconds (the stubs train nothing):
 
     export STAGTRACE_SERVER=https://<the server address>
     export STAGTRACE_API_KEY=<the api key>
-    export STAGTRACE_PROBLEM=<problem id>          # a quality-mode problem with several metrics
     python examples/saturation_driver.py
 
 To continue a study (after a crash, or with a larger budget once it has finished), set
@@ -36,11 +35,28 @@ def _env(name, what):
 
 SERVER  = _env("STAGTRACE_SERVER", 'Set it to the endpoint, e.g. "https://tuner.example.com".')
 API_KEY = os.environ.get("STAGTRACE_API_KEY")
-PROBLEM = _env("STAGTRACE_PROBLEM", "Set it to the id of a quality-mode problem with several metrics: in the "
-               "output of `python -m stagtrace.tuner.wire --check`, the problem whose settable arguments include "
-               "eval_budget and dataset_tokens.")
 SEED    = int(os.environ.get("STAGTRACE_SEED", "0"))
 RESUME  = os.environ.get("STAGTRACE_RESUME")          # the study_id of a study to continue, or unset
+
+# ---- the study ------------------------------------------------------------------------------
+NAME  = "example study"             # any name: shown in progress and in the server's record
+PRIOR = "lora-llm"                  # start from configurations that did well in LoRA fine-tuning (or None)
+
+# The hyperparameters to search and their ranges: (type, low, high, log scale). The trainer below must accept
+# every one of them. Rename, add or remove freely; ranges are the caller's choice.
+SPACE = {
+    "learning_rate":    ("float", 1e-5, 3e-3, True),
+    "weight_decay":     ("float", 1e-4, 1e-1, True),
+    "batch_size":       ("int",   4, 64, True),
+    "warmup_frac":      ("float", 0.0, 0.15, False),
+    "beta1":            ("float", 0.8, 0.98, False),
+    "beta2":            ("float", 0.95, 0.999, False),
+    "epsilon":          ("float", 1e-9, 1e-6, True),
+    "dropout":          ("float", 0.0, 0.15, False),
+    "lora_r":           ("int",   8, 128, True),
+    "lora_alpha_ratio": ("float", 0.5, 4.0, False),
+    "use_rslora":       ("int",   0, 1, False),
+}
 
 # ---- the task, in its own numbers -----------------------------------------------------------
 # Sizes are in training tokens. A COMPLETE TRAINING is EPOCHS passes over the data; a STANDARD RUN
@@ -60,7 +76,9 @@ CONSTRAINTS = {"valid_output": {"goal": 0.97, "min": 0.93},
                "consistency":  {"goal": 0.95, "min": 0.90}}
 
 study = tuner.connect(
-    PROBLEM, server=SERVER, api_key=API_KEY,
+    "quality",                          # the template: the best model within a budget, several metrics
+    server=SERVER, api_key=API_KEY,
+    name=NAME, space=SPACE, prior=PRIOR,
     seed=None if RESUME else SEED,      # a resumed study keeps the seed it was opened with
     resume=RESUME,
     tokens_per_run=TOKENS_PER_RUN, budget=BUDGET, dataset_tokens=DATASET_TOKENS, epochs=EPOCHS,
