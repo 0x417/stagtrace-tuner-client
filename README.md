@@ -24,8 +24,13 @@ pip install "stagtrace-tuner @ git+https://github.com/0x417/stagtrace-tuner-clie
 python -c "from stagtrace import tuner; print(tuner.__version__)"
 ```
 
-Python 3.10 or later; no credential is needed to install. `pip` installs only the module. The examples
-are in the repository, so clone it as well:
+Python 3.10 or later; no credential is needed to install. `pip` installs only the module.
+
+To update an installed client, run the install command again and check the printed version (every release
+has its own). `pip install --force-reinstall "stagtrace-tuner @ git+https://github.com/0x417/stagtrace-tuner-client.git"` replaces the installed
+client in any case.
+
+The examples are in the repository, so clone it as well:
 
 ```bash
 git clone https://github.com/0x417/stagtrace-tuner-client.git

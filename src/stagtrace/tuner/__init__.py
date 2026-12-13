@@ -11,7 +11,7 @@ on the server, registered against the problem id before a run starts.
 `from stagtrace import tuner` is the whole import.
 """
 __all__ = ["connect", "progress", "format_progress", "RemoteStudy", "Instruction", "TrialPruned", "TrialState"]
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 def __getattr__(name):
