@@ -1,0 +1,18 @@
+[project]
+name = "stagtrace-tuner"
+version = "0.2.0"
+description = "Thin client for a Stagtrace optimisation server. Standard library only."
+requires-python = ">=3.10"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+# NAMESPACE PACKAGE ON PURPOSE. `src/stagtrace/` carries no __init__.py, so a later
+# stagtrace-serve or stagtrace-live installs alongside this one under the same import root
+# instead of colliding with it.
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["stagtrace*"]
+namespaces = true
