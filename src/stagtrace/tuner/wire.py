@@ -242,10 +242,11 @@ class _RemoteTrial:
 
         `per_doc=` (optional) is the score of every evaluated document, `{metric: [one number per
         document]}`, always in the same document order, and `doc_set=` any name for that set of
-        documents. Both are recorded with the reading and used by no decision of the study: they tell
-        afterwards how much of the difference between two readings comes from the documents and how
-        much from the model. The server takes at most 16 metrics of at most 2000 documents each; a
-        `per_doc` of another shape is dropped (and noted in the record) without refusing the reading.
+        documents. Both are recorded with the reading; the search does not use them, and with
+        `noise_aware_delivery` they also inform which checkpoint is delivered. They tell afterwards how
+        much of the difference between two readings comes from the documents and how much from the
+        model. The server takes at most 16 metrics of at most 2000 documents each; a `per_doc` of
+        another shape is dropped (and noted in the record) without refusing the reading.
         """
         payload = {"trial_number": self.number, "step": int(step), "value": float(value),
                    "signals": signals}

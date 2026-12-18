@@ -425,8 +425,9 @@ trial.report(loss, step=ckpt, tokens=tokens,
 ```
 
 Always list the documents in the same order; `doc_set` is any name for that set. The server records them;
-nothing in the search uses them. They show afterwards how much of the difference between two
-readings comes from the choice of documents and how much from the model. Limits: 16 metrics, 2000
+the search does not use them, and with `noise_aware_delivery` (below) they also inform which checkpoint is
+delivered. They show afterwards how much of the difference between two readings comes from the choice of
+documents and how much from the model. Limits: 16 metrics, 2000
 documents each; beyond that, or with a value that is not a number, they are not recorded and the client
 prints a note. The reading itself always counts.
 
